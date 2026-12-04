@@ -1,0 +1,16 @@
+{
+  "name": "PDV Caxi",
+  "short_name": "PDV Caxi",
+  "description": "Ponto de venda para feiras: produtos, carrinho, registro de vendas e exportação para a planilha.",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#6d3fc4",
+  "theme_color": "#6d3fc4",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

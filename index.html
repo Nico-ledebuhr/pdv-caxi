@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#6d3fc4">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>PDV Caxi</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">PDV Caxi</div>
+    <button class="chip" id="btn-local" data-action="edit-local" title="Feira / local da venda">
+      <span id="local-label">Definir feira</span>
+    </button>
+  </header>
+
+  <main>
+    <!-- VENDER -->
+    <section id="tab-vender" class="tab active">
+      <input type="search" id="busca" class="busca" placeholder="Buscar produto…" autocomplete="off">
+      <div id="grid" class="grid"></div>
+    </section>
+
+    <!-- VENDAS -->
+    <section id="tab-vendas" class="tab">
+      <div class="row gap">
+        <label class="field grow">Dia
+          <input type="date" id="filtro-data">
+        </label>
+        <button class="btn ghost" data-action="dia-todos" id="btn-todos">Todas</button>
+      </div>
+      <div id="resumo"></div>
+      <h3 class="sec">Vendas</h3>
+      <div id="lista-vendas"></div>
+    </section>
+
+    <!-- PRODUTOS -->
+    <section id="tab-produtos" class="tab">
+      <div class="row gap wrap">
+        <button class="btn" data-action="novo-produto">+ Novo produto</button>
+        <button class="btn ghost" data-action="sync-produtos">Buscar produtos da planilha</button>
+      </div>
+      <p class="hint">Toque num produto para mudar nome, preço ou custo. Os nomes precisam ser iguais aos da planilha para o envio funcionar.</p>
+      <div id="lista-produtos"></div>
+    </section>
+
+    <!-- EXPORTAR -->
+    <section id="tab-exportar" class="tab">
+      <div class="card">
+        <div id="pendentes-info" class="big"></div>
+        <div class="stack">
+          <button class="btn primary" data-action="enviar">Enviar pendentes para a planilha</button>
+          <div class="row gap">
+            <button class="btn ghost grow" data-action="csv-pendentes">CSV pendentes</button>
+            <button class="btn ghost grow" data-action="csv-todas">CSV de tudo</button>
+          </div>
+          <button class="btn ghost" data-action="marcar-exportadas">Marcar tudo como já exportado</button>
+        </div>
+      </div>
+
+      <h3 class="sec">Conexão com a planilha</h3>
+      <div class="card stack">
+        <label class="field">URL do Apps Script (termina em /exec)
+          <input type="url" id="cfg-url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+        </label>
+        <label class="field">Código de acesso (o mesmo TOKEN do script)
+          <input type="text" id="cfg-token" autocomplete="off">
+        </label>
+        <div class="row gap">
+          <button class="btn grow" data-action="salvar-cfg">Salvar</button>
+          <button class="btn ghost grow" data-action="testar">Testar conexão</button>
+        </div>
+      </div>
+
+      <details class="card">
+        <summary>Como ligar o app na planilha (uma vez só)</summary>
+        <ol class="passos">
+          <li>Abra a planilha no computador → <b>Extensões → Apps Script</b>.</li>
+          <li>Apague o que tiver lá e cole o código abaixo.</li>
+          <li>Troque o valor de <code>TOKEN</code> por um código seu (ex: <code>caxi-2026-xyz</code>) e salve.</li>
+          <li><b>Implantar → Nova implantação</b> → engrenagem → <b>App da Web</b>.<br>Executar como: <b>Eu</b> · Quem pode acessar: <b>Qualquer pessoa</b>.</li>
+          <li>Autorize, copie a <b>URL do app da Web</b> e cole aqui em cima junto com o código.</li>
+        </ol>
+        <button class="btn ghost" data-action="copiar-script">Copiar código do script</button>
+        <textarea id="script-code" readonly rows="8"></textarea>
+      </details>
+
+      <h3 class="sec">Backup</h3>
+      <div class="card row gap">
+        <button class="btn ghost grow" data-action="backup">Baixar backup</button>
+        <button class="btn ghost grow" data-action="restaurar">Restaurar</button>
+        <input type="file" id="file-restore" accept="application/json,.json" hidden>
+      </div>
+      <p class="hint">Os dados ficam guardados só neste celular. Faça backup de vez em quando.</p>
+    </section>
+  </main>
+
+  <!-- barra do carrinho -->
+  <div class="cartbar" id="cartbar">
+    <div>
+      <div class="cart-total" id="cart-total">R$ 0,00</div>
+      <div class="cart-qtd" id="cart-qtd">Carrinho vazio</div>
+    </div>
+    <button class="btn primary" data-action="abrir-checkout" id="btn-checkout" disabled>Finalizar</button>
+  </div>
+
+  <nav class="tabs">
+    <button data-tab="vender" class="active"><span class="ic">🛒</span>Vender</button>
+    <button data-tab="vendas"><span class="ic">📋</span>Vendas</button>
+    <button data-tab="produtos"><span class="ic">🏷️</span>Produtos</button>
+    <button data-tab="exportar"><span class="ic">📤</span>Exportar<span class="badge" id="badge-pend" hidden></span></button>
+  </nav>
+
+  <!-- CHECKOUT -->
+  <dialog id="dlg-checkout" class="sheet">
+    <form method="dialog" class="sheet-body">
+      <div class="sheet-head">
+        <h2>Carrinho</h2>
+        <button type="button" class="btn small ghost" data-action="limpar-carrinho">Limpar</button>
+      </div>
+      <div id="cart-itens"></div>
+      <div class="field">Pagamento
+        <div class="seg" id="pagamentos"></div>
+      </div>
+      <div id="troco-box" class="row gap" hidden>
+        <label class="field grow">Recebido
+          <input type="text" inputmode="decimal" id="recebido" placeholder="0,00">
+        </label>
+        <div class="troco grow">Troco<br><b id="troco">R$ 0,00</b></div>
+      </div>
+      <label class="field">Observação
+        <input type="text" id="obs" placeholder="opcional">
+      </label>
+      <div class="total-line">Total <b id="ck-total">R$ 0,00</b></div>
+      <div class="row gap">
+        <button type="button" class="btn ghost grow" data-action="fechar-dialog">Voltar</button>
+        <button type="button" class="btn primary grow" data-action="confirmar-venda">Confirmar venda</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- LOCAL -->
+  <dialog id="dlg-local" class="sheet">
+    <form method="dialog" class="sheet-body" id="form-local">
+      <h2>Onde você está vendendo?</h2>
+      <label class="field">Feira / Local
+        <input type="text" id="in-local" list="dl-locais" required>
+      </label>
+      <label class="field">Cidade
+        <input type="text" id="in-cidade" list="dl-cidades">
+      </label>
+      <datalist id="dl-locais"></datalist>
+      <datalist id="dl-cidades"></datalist>
+      <div class="row gap">
+        <button type="button" class="btn ghost grow" data-action="fechar-dialog">Cancelar</button>
+        <button type="submit" class="btn primary grow">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- PRODUTO -->
+  <dialog id="dlg-produto" class="sheet">
+    <form method="dialog" class="sheet-body" id="form-produto">
+      <h2 id="prod-titulo">Produto</h2>
+      <label class="field">Nome (igual ao da planilha)
+        <input type="text" id="p-nome" required>
+      </label>
+      <div class="row gap">
+        <label class="field grow">Preço de venda
+          <input type="text" inputmode="decimal" id="p-preco" placeholder="0,00">
+        </label>
+        <label class="field grow">Custo
+          <input type="text" inputmode="decimal" id="p-custo" placeholder="0,00">
+        </label>
+      </div>
+      <label class="check"><input type="checkbox" id="p-ativo"> Aparece na tela de vender</label>
+      <div class="row gap">
+        <button type="button" class="btn danger" data-action="excluir-produto" id="btn-del-prod">Excluir</button>
+        <button type="button" class="btn ghost grow" data-action="fechar-dialog">Cancelar</button>
+        <button type="submit" class="btn primary grow">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
