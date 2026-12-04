@@ -1,5 +1,52 @@
 'use strict';
 
+const VERSAO = 4;
+
+/* ================= Atualização e erros ================= */
+async function forcarAtualizacao() {
+  try {
+    if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); }
+    if (navigator.serviceWorker) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.update().catch(() => {})));
+    }
+  } catch { /* segue para o recarregamento mesmo assim */ }
+  location.replace(location.pathname + '?atualizar=' + Date.now());
+}
+let recarregando = false;
+function avisoFatal(msg) {
+  if (recarregando || document.getElementById('aviso-fatal')) return;
+  const d = document.createElement('div');
+  d.id = 'aviso-fatal';
+  d.style.cssText = 'position:fixed;left:12px;right:12px;top:12px;z-index:99;background:#c0392b;color:#fff;padding:12px 14px;border-radius:12px;font:15px system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.3)';
+  d.innerHTML = 'O app encontrou um problema e pode não funcionar direito.<br><small style="opacity:.85">' +
+    String(msg).replace(/[<>&]/g, '') + '</small><br><button style="margin-top:8px;padding:10px 14px;border:0;border-radius:10px;font-weight:700">Atualizar app</button>';
+  d.querySelector('button').onclick = forcarAtualizacao;
+  document.body.appendChild(d);
+}
+window.addEventListener('error', (e) => {
+  if (e.filename && !e.filename.startsWith(location.origin)) return; // erro de extensão/outro site
+  avisoFatal(e.message || 'erro desconhecido');
+});
+
+// Se a página (HTML) for de outra versão, recarrega uma vez buscando tudo de novo.
+(function checarVersao() {
+  const faltando = ['btn-sync', 'desc-valor', 'grid-combos', 'tab-planilha', 'sobre'].filter((id) => !document.getElementById(id));
+  if (!faltando.length) {
+    sessionStorage.removeItem('pdv.recarregou');
+    if (location.search.includes('atualizar=')) history.replaceState(null, '', location.pathname);
+    return;
+  }
+  if (!sessionStorage.getItem('pdv.recarregou')) {
+    sessionStorage.setItem('pdv.recarregou', '1');
+    recarregando = true;
+    forcarAtualizacao();
+  } else {
+    avisoFatal('Arquivos de versões diferentes. Conecte à internet e toque em Atualizar app.');
+  }
+  throw new Error('versão misturada: faltando ' + faltando.join(', '));
+})();
+
 /* ================= Dados iniciais (da planilha "Base de produtos") ================= */
 const PRODUTOS_INICIAIS = [
   ['Imã', 0.47], ['Quadrito', 0.57], ['Porta Chaves', 2.65], ['Marca Páginas Magnético', 0.39],
@@ -369,8 +416,16 @@ function renderPlanilha() {
   if (syncEstado.aCadastrar) partes.push(`⚠ ${syncEstado.aCadastrar} linha(s) na aba "Vendas a cadastrar" esperando o produto ser incluído na Base de produtos`);
   if (syncEstado.erro) partes.push('Último erro: ' + syncEstado.erro);
   $('#sync-sub').innerHTML = partes.map(esc).join('<br>');
-  $('#cfg-url').value = cfg.url || '';
-  $('#cfg-token').value = cfg.token || '';
+  if (document.activeElement !== $('#cfg-url')) $('#cfg-url').value = cfg.url || '';
+  if (document.activeElement !== $('#cfg-token')) $('#cfg-token').value = cfg.token || '';
+  const instalado = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  $('#sobre').innerHTML = `Versão do app: <b>${VERSAO}</b> · ${instalado ? 'aberto como app instalado' : 'aberto pelo navegador'}<br><span id="persist-info"></span>`;
+  if (navigator.storage && navigator.storage.persisted) {
+    navigator.storage.persisted().then((p) => {
+      const el = $('#persist-info');
+      if (el) el.textContent = p ? 'Dados protegidos contra limpeza automática ✔' : 'Dados guardados no celular (sem proteção extra do navegador)';
+    }).catch(() => {});
+  }
   if (!scriptCarregado) {
     scriptCarregado = true;
     fetch('apps-script.gs').then((r) => r.text()).then((t) => { $('#script-code').value = t; }).catch(() => {});
@@ -929,6 +984,11 @@ document.addEventListener('click', (e) => {
       baixarArquivo(`pdv-backup-${hojeISO()}.json`, JSON.stringify({ versao: 2, produtos, combos, encomendas, vendas, cfg }, null, 1), 'application/json');
       break;
     case 'restaurar': $('#file-restore').click(); break;
+    case 'atualizar-app':
+      if (!navigator.onLine) { toast('Precisa de internet para atualizar.', true); break; }
+      toast('Atualizando… seus dados continuam guardados.');
+      setTimeout(forcarAtualizacao, 400);
+      break;
   }
 });
 
@@ -954,6 +1014,10 @@ $('#file-restore').addEventListener('change', async (e) => {
   } catch (err) { toast('Não consegui ler o backup: ' + err.message, true); }
 });
 
+// a configuração é salva enquanto digita (não depende de apertar Salvar)
+['#cfg-url', '#cfg-token'].forEach((sel) => $(sel).addEventListener('input', () => {
+  cfg.url = $('#cfg-url').value.trim(); cfg.token = $('#cfg-token').value.trim(); salvar.cfg();
+}));
 $('#busca').addEventListener('input', renderGrid);
 $('#filtro-data').addEventListener('change', (e) => { filtroData = e.target.value; renderVendas(); });
 

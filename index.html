@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <header class="top">
@@ -127,6 +127,12 @@
         <input type="file" id="file-restore" accept="application/json,.json" hidden>
       </div>
       <p class="hint">As vendas ficam guardadas neste celular até serem enviadas. Faça backup de vez em quando.</p>
+
+      <h3 class="sec">Sobre</h3>
+      <div class="card stack">
+        <div id="sobre" class="hint" style="margin:0"></div>
+        <button class="btn ghost" data-action="atualizar-app">Atualizar app</button>
+      </div>
     </section>
   </main>
 
@@ -312,6 +318,6 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
