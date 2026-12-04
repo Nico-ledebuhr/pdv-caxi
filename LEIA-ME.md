@@ -1,29 +1,27 @@
 # PDV Caxi
 
 App de ponto de venda para feiras (PWA: instala no Android pela tela inicial e funciona offline).
+Link: https://nico-ledebuhr.github.io/pdv-caxi/
 
-## O que faz
-- **Vender**: toque nos produtos para montar o carrinho; em *Finalizar* ajuste quantidades e preço, escolha o pagamento (Pix, Dinheiro, Crédito, Débito), veja o troco e confirme.
-- **Vendas**: resumo do dia (faturado, nº de vendas, itens, por pagamento, por produto e lucro estimado com o custo da planilha), lista das vendas e exclusão.
-- **Produtos**: os 18 produtos da aba *Base de produtos* já vêm cadastrados com o custo. Preencha o **preço de venda** de cada um (ou digite no carrinho na primeira venda: o app lembra).
-- **Exportar**: envia as vendas pendentes direto para a aba **Vendas** da planilha (uma linha por produto: Data, Feira/Local, Cidade, Produto, Quantidade, Preço unitário e Observação = forma de pagamento + obs). A coluna *Total* continua sendo calculada pela planilha. Também gera CSV e backup.
+## Abas
+- **Vender**: combos e produtos; no carrinho ajuste quantidade e preço, dê desconto (R$ ou %), escolha o pagamento e veja o troco.
+- **Vendas**: resumo do dia (faturado, por pagamento, por produto, descontos, lucro estimado) e lista das vendas deste celular.
+- **Encomendas**: cliente, WhatsApp, data de entrega, itens, sinal e status. "Registrar venda" leva a encomenda ao carrinho; ao confirmar ela vira "Entregue".
+- **Produtos**: preço e **preço a partir da 2ª unidade** (ex: 1º imã R$ 5, os demais R$ 4). Custo vem da planilha.
+- **Combos**: vários produtos por um preço fechado.
+- **Planilha**: sincronização, CSV, conexão e backup.
 
-## Ligar na planilha (uma vez)
-1. Planilha → **Extensões → Apps Script**, cole o conteúdo de `apps-script.gs` (o app também mostra e copia o código na aba Exportar).
-2. Troque o `TOKEN` por um código seu e salve.
-3. **Implantar → Nova implantação → App da Web**, Executar como *Eu*, acesso *Qualquer pessoa*.
-4. Cole a URL `/exec` e o código no app (aba Exportar) e toque em **Testar conexão**.
+## Como os dados vão para a planilha
+- Cada produto vendido vira uma linha na aba **Vendas**. Combos são abertos em seus produtos com o preço do combo dividido proporcionalmente; descontos são divididos entre as linhas. A Observação diz o pagamento, o combo, o desconto e a encomenda.
+- Venda de produto que **não está na Base de produtos** vai para a aba **Vendas a cadastrar** (a aba Vendas só aceita nomes da Base). Cadastre o produto na Base com o mesmo nome e as linhas passam para Vendas na próxima sincronização (ou menu **PDV** na planilha).
+- Produtos/preços, combos e encomendas ficam nas abas **App Produtos**, **App Combos** e **Encomendas**. Todos os celulares sincronizam com elas; editar direto na planilha também vale (vence a alteração mais recente).
+- A sincronização roda sozinha quando há internet, e pelo botão ⟳ no topo.
 
-O script não duplica vendas se o celular reenviar. O nome do produto precisa ser igual ao da planilha (a coluna Produto da aba Vendas tem lista suspensa).
-
-## Colocar no celular
-O app precisa estar num endereço **https** para instalar. Opções gratuitas:
-- **Netlify Drop** (https://app.netlify.com/drop): arraste a pasta `pdv-caxi` e use o link gerado.
-- **GitHub Pages**: suba a pasta num repositório e ative Pages.
-
-No Android, abra o link no Chrome → menu ⋮ → **Instalar app** / *Adicionar à tela inicial*.
-
-Os dados ficam só no celular (armazenamento do navegador). Use *Baixar backup* de vez em quando.
+## Ligar na planilha
+1. Planilha → **Extensões → Apps Script**, apague tudo e cole `apps-script.gs` (o app copia o código na aba Planilha).
+2. Troque o `TOKEN` por um código seu, **entre aspas**, e salve.
+3. Primeira vez: **Implantar → Nova implantação → App da Web**, Executar como *Eu*, acesso *Qualquer pessoa*; cole a URL `/exec` e o código no app.
+4. Atualizando o código: **Implantar → Gerenciar implantações → lápis → Versão: Nova versão → Implantar** (a URL não muda).
 
 ## Testar no computador
 ```
