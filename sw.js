@@ -1,4 +1,4 @@
-const CACHE = 'pdv-caxi-v1';
+const CACHE = 'pdv-caxi-v2';
 const ARQUIVOS = ['./', 'index.html', 'style.css', 'app.js', 'apps-script.gs', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

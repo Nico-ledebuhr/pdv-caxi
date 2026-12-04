@@ -68,7 +68,7 @@ function toast(msg, erro = false) {
   t.classList.toggle('erro', erro);
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), erro ? 4500 : 2200);
+  toastTimer = setTimeout(() => t.classList.remove('show'), erro ? Math.max(4500, msg.length * 60) : 2200);
 }
 
 /* ================= Navegação ================= */
@@ -410,8 +410,19 @@ function gerarCSV(lista, nomeArq) {
   toast('CSV gerado');
 }
 
+function msgErro(e) {
+  if (e && (e.message === 'Failed to fetch' || e.name === 'TypeError')) {
+    if (!navigator.onLine) return 'Sem internet agora.';
+    return 'A planilha não respondeu. Confira na implantação: "Quem pode acessar" = Qualquer pessoa, e use a URL que termina em /exec. Toque em "Abrir URL" para ver o que o Google mostra.';
+  }
+  return e.message;
+}
+
 async function chamarScript(payload) {
   if (!cfg.url) throw new Error('Configure a URL do Apps Script primeiro.');
+  if (!/^https:\/\/script\.google(usercontent)?\.com\/.+\/exec(\?.*)?$/.test(cfg.url)) {
+    throw new Error('A URL precisa ser a do "App da Web" e terminar em /exec (não a do editor, que termina em /edit).');
+  }
   const r = await fetch(cfg.url, { method: 'POST', body: JSON.stringify({ token: cfg.token, ...payload }) });
   const txt = await r.text();
   let j;
@@ -436,7 +447,7 @@ async function enviarPendentes() {
     salvarVendas();
     toast(`Enviado! ${j.inseridas} ${j.inseridas === 1 ? 'linha' : 'linhas'} na aba Vendas.`);
   } catch (e) {
-    toast(e.message === 'Failed to fetch' ? 'Não consegui conectar ao script.' : e.message, true);
+    toast(msgErro(e), true);
   } finally {
     enviando = false;
     btn.disabled = false; btn.textContent = 'Enviar pendentes para a planilha';
@@ -457,7 +468,7 @@ async function syncProdutos() {
     salvarProdutos(); render();
     toast(`${novos} novo(s), ${atual} custo(s) atualizado(s).`);
   } catch (e) {
-    toast(e.message === 'Failed to fetch' ? 'Não consegui conectar ao script.' : e.message, true);
+    toast(msgErro(e), true);
   }
 }
 
@@ -521,7 +532,11 @@ document.addEventListener('click', (e) => {
     case 'testar':
       cfg.url = $('#cfg-url').value.trim(); cfg.token = $('#cfg-token').value.trim(); salvarCfg();
       chamarScript({ acao: 'ping' }).then((j) => toast('Conectado à planilha "' + j.planilha + '" ✔'))
-        .catch((err) => toast(err.message === 'Failed to fetch' ? 'Não consegui conectar ao script.' : err.message, true));
+        .catch((err) => toast(msgErro(err), true));
+      break;
+    case 'abrir-url':
+      cfg.url = $('#cfg-url').value.trim(); salvarCfg();
+      if (cfg.url) window.open(cfg.url, '_blank'); else toast('Cole a URL primeiro.', true);
       break;
     case 'copiar-script':
       navigator.clipboard.writeText($('#script-code').value).then(() => toast('Código copiado')).catch(() => {
