@@ -17,10 +17,10 @@ const TABELAS = {
     aba: 'App Produtos',
     cab: ['ID', 'Nome', 'Preço', 'Preço a partir da 2ª un.', 'Ativo', 'Na Base de produtos?', 'Atualizado em', 'Excluído'],
     colAtual: 6, colExcl: 7, porNome: true, moeda: [3, 4],
-    paraLinha: (p, ctx) => [p.id, p.nome, num_(p.preco), num_(p.preco2) || '', p.ativo === false ? 'NÃO' : 'SIM',
-      ctx.base[p.nome] !== undefined ? 'SIM' : 'NÃO - incluir na Base', new Date(p.atualizado || 0), p.excluido ? 'SIM' : ''],
+    paraLinha: (p, ctx) => [p.id, nomeNaBase_(ctx.base, p.nome) || p.nome, num_(p.preco), num_(p.preco2) || '', p.ativo === false ? 'NÃO' : 'SIM',
+      nomeNaBase_(ctx.base, p.nome) ? 'SIM' : 'NÃO - incluir na Base', new Date(p.atualizado || 0), p.excluido ? 'SIM' : ''],
     deLinha: (r, ctx) => ({ id: String(r[0]), nome: String(r[1]).trim(), preco: num_(r[2]), preco2: num_(r[3]),
-      ativo: !/^n/i.test(String(r[4])), naBase: ctx.base[String(r[1]).trim()] !== undefined,
+      ativo: !/^n/i.test(String(r[4])), naBase: !!nomeNaBase_(ctx.base, r[1]),
       atualizado: ms_(r[6]), excluido: sim_(r[7]) }),
   },
   combos: {
@@ -37,7 +37,7 @@ const TABELAS = {
     cab: ['ID', 'Criada em', 'Cliente', 'Contato', 'Entrega', 'Itens (ex: 2x Imã @ 5,00)', 'Total', 'Sinal', 'Falta',
       'Status', 'Observação', 'Venda (ID)', 'Atualizado em', 'Excluído'],
     colAtual: 12, colExcl: 13, porNome: false, moeda: [7, 8, 9],
-    paraLinha: (e) => [e.id, new Date(e.criada || Date.now()), e.cliente || '', e.contato || '', e.entrega ? data_(e.entrega) : '',
+    paraLinha: (e, ctx) => [e.id, new Date(e.criada || Date.now()), e.cliente || '', e.contato || '', e.entrega ? data_(e.entrega, ctx.tz) : '',
       itensTxt_(e.itens, true), num_(e.total), num_(e.sinal), num_(e.total) - num_(e.sinal), e.status || 'Pendente',
       e.obs || '', e.vendaId || '', new Date(e.atualizado || 0), e.excluido ? 'SIM' : ''],
     deLinha: (r, ctx) => ({ id: String(r[0]), criada: ms_(r[1]) || Date.now(), cliente: String(r[2]), contato: String(r[3]),
@@ -130,10 +130,11 @@ function gravarVendas_(ss, linhas) {
   if (!novas.length) return { ok: true, inseridas: 0, aCadastrar: 0, vendas: todasIds };
 
   const base = base_(ss);
+  const tz = ss.getSpreadsheetTimeZone();
   const boas = [], fora = [];
   novas.forEach(l => {
     const nome = nomeNaBase_(base, l.produto);
-    const linha = [data_(l.data), l.local || '', l.cidade || '', nome || l.produto, Number(l.qtd) || 0, Number(l.preco) || 0, l.obs || ''];
+    const linha = [data_(l.data, tz), l.local || '', l.cidade || '', nome || l.produto, Number(l.qtd) || 0, Number(l.preco) || 0, l.obs || ''];
     (nome ? boas : fora).push(linha);
   });
 
@@ -282,8 +283,11 @@ function num_(v) {
 }
 function ms_(v) { return v instanceof Date ? v.getTime() : (Number(v) || 0); }
 function sim_(v) { return /^s/i.test(String(v)) || v === true; }
-function data_(iso) {
-  const p = String(iso).split('-').map(Number);
+/* 'aaaa-mm-dd' -> data à meia-noite no fuso da PLANILHA (não do projeto do script) */
+function data_(iso, tz) {
+  const s = String(iso).slice(0, 10);
+  if (tz) return Utilities.parseDate(s, tz, 'yyyy-MM-dd');
+  const p = s.split('-').map(Number);
   return new Date(p[0], p[1] - 1, p[2]);
 }
 function json_(obj) {
