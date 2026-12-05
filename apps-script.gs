@@ -1,5 +1,5 @@
 /**
- * PDV Caxi <-> planilha  (versão 2)
+ * PDV Caxi <-> planilha  (versão 3)
  * Cole este código em Extensões > Apps Script da planilha (substituindo tudo) e
  * implante como "App da Web" (Executar como: Eu / Quem pode acessar: Qualquer pessoa).
  * Ao atualizar: Implantar > Gerenciar implantações > lápis > Versão: Nova versão > Implantar.
@@ -15,13 +15,15 @@ const ABA_A_CADASTRAR = 'Vendas a cadastrar';
 const TABELAS = {
   produtos: {
     aba: 'App Produtos',
-    cab: ['ID', 'Nome', 'Preço', 'Preço a partir da 2ª un.', 'Ativo', 'Na Base de produtos?', 'Atualizado em', 'Excluído'],
+    cab: ['ID', 'Nome', 'Preço', 'Preço com desconto (2+ un.)', 'Ativo', 'Na Base de produtos?', 'Atualizado em', 'Excluído',
+      'Desconto vale para (A partir da 2ª / Todas as unidades)'],
     colAtual: 6, colExcl: 7, porNome: true, moeda: [3, 4],
     paraLinha: (p, ctx) => [p.id, nomeNaBase_(ctx.base, p.nome) || p.nome, num_(p.preco), num_(p.preco2) || '', p.ativo === false ? 'NÃO' : 'SIM',
-      nomeNaBase_(ctx.base, p.nome) ? 'SIM' : 'NÃO - incluir na Base', new Date(p.atualizado || 0), p.excluido ? 'SIM' : ''],
+      nomeNaBase_(ctx.base, p.nome) ? 'SIM' : 'NÃO - incluir na Base', new Date(p.atualizado || 0), p.excluido ? 'SIM' : '',
+      p.modo2 === 'todas' ? 'Todas as unidades' : 'A partir da 2ª'],
     deLinha: (r, ctx) => ({ id: String(r[0]), nome: String(r[1]).trim(), preco: num_(r[2]), preco2: num_(r[3]),
       ativo: !/^n/i.test(String(r[4])), naBase: !!nomeNaBase_(ctx.base, r[1]),
-      atualizado: ms_(r[6]), excluido: sim_(r[7]) }),
+      atualizado: ms_(r[6]), excluido: sim_(r[7]), modo2: /todas/i.test(String(r[8])) ? 'todas' : 'segunda' }),
   },
   combos: {
     aba: 'App Combos',
@@ -58,8 +60,9 @@ function doPost(e) {
   lock.waitLock(30000);
   try {
     switch (body.acao) {
-      case 'ping': return json_({ ok: true, planilha: ss.getName(), versao: 2 });
+      case 'ping': return json_({ ok: true, planilha: ss.getName(), versao: 3 });
       case 'vendas': moverCadastradas_(ss); return json_(gravarVendas_(ss, body.linhas || []));
+      case 'listarVendas': return json_(listarVendas_(ss, body.de, body.ate));
       case 'sync': moverCadastradas_(ss); return json_(sincronizar_(ss, body.mudancas || {}));
       default: return json_({ ok: false, erro: 'Ação desconhecida. Atualize o script da planilha.' });
     }
@@ -134,15 +137,16 @@ function gravarVendas_(ss, linhas) {
   const boas = [], fora = [];
   novas.forEach(l => {
     const nome = nomeNaBase_(base, l.produto);
-    const linha = [data_(l.data, tz), l.local || '', l.cidade || '', nome || l.produto, Number(l.qtd) || 0, Number(l.preco) || 0, l.obs || ''];
+    const linha = [data_(l.data, tz), l.local || '', l.cidade || '', nome || l.produto, Number(l.qtd) || 0, Number(l.preco) || 0,
+      l.obs || '', l.vendedor || '', l.venda || ''];
     (nome ? boas : fora).push(linha);
   });
 
   if (boas.length) adicionarEmVendas_(ss, boas);
   if (fora.length) {
     const sh = abaACadastrar_(ss);
-    sh.getRange(sh.getLastRow() + 1, 1, fora.length, 9).setValues(fora.map(r =>
-      [r[0], r[1], r[2], r[3], r[4], r[5], r[4] * r[5], r[6], 'Produto não está na Base de produtos']));
+    sh.getRange(sh.getLastRow() + 1, 1, fora.length, 11).setValues(fora.map(r =>
+      [r[0], r[1], r[2], r[3], r[4], r[5], r[4] * r[5], r[6], 'Produto não está na Base de produtos', r[7], r[8]]));
   }
 
   const marcar = {};
@@ -151,53 +155,99 @@ function gravarVendas_(ss, linhas) {
   return { ok: true, inseridas: boas.length, aCadastrar: fora.length, vendas: todasIds };
 }
 
-/* linhas: [data, local, cidade, produto, qtd, preço, obs] -> colunas A-F e H (G é ARRAYFORMULA) */
+/* Garante as colunas I (Vendedor) e J (ID da venda) na aba Vendas. */
+function colunasVendas_(sh) {
+  if (sh.getMaxColumns() < 10) sh.insertColumnsAfter(sh.getMaxColumns(), 10 - sh.getMaxColumns());
+  const cab = sh.getRange(1, 9, 1, 2).getValues()[0];
+  if (cab[0] !== 'Vendedor' || cab[1] !== 'ID da venda') {
+    sh.getRange(1, 9, 1, 2).setValues([['Vendedor', 'ID da venda']]).setFontWeight('bold');
+  }
+}
+
+/* última linha com Data preenchida (a coluna G tem ARRAYFORMULA, então não usamos getLastRow) */
+function ultimaLinhaVendas_(sh) {
+  const colA = sh.getRange(2, 1, Math.max(sh.getMaxRows() - 1, 1), 1).getValues();
+  for (let i = colA.length - 1; i >= 0; i--) {
+    if (colA[i][0] !== '' && colA[i][0] !== null) return i + 2;
+  }
+  return 1;
+}
+
+/* linhas: [data, local, cidade, produto, qtd, preço, obs, vendedor, idVenda] -> A-F e H-J (G é ARRAYFORMULA) */
 function adicionarEmVendas_(ss, linhas) {
   const sh = ss.getSheetByName(ABA_VENDAS);
-  const colA = sh.getRange(2, 1, Math.max(sh.getMaxRows() - 1, 1), 1).getValues();
-  let ultima = 1;
-  for (let i = colA.length - 1; i >= 0; i--) {
-    if (colA[i][0] !== '' && colA[i][0] !== null) { ultima = i + 2; break; }
-  }
-  const inicio = ultima + 1;
+  colunasVendas_(sh);
+  const inicio = ultimaLinhaVendas_(sh) + 1;
   const falta = inicio + linhas.length - 1 - sh.getMaxRows();
   if (falta > 0) sh.insertRowsAfter(sh.getMaxRows(), falta + 200);
   sh.getRange(inicio, 1, linhas.length, 6).setValues(linhas.map(r => r.slice(0, 6)));
-  sh.getRange(inicio, 8, linhas.length, 1).setValues(linhas.map(r => [r[6]]));
+  sh.getRange(inicio, 8, linhas.length, 3).setValues(linhas.map(r => [r[6] || '', r[7] || '', r[8] || '']));
 }
 
+const AVISO_A_CADASTRAR = 'Vendas de produtos criados no app que ainda não existem na Base de produtos. Cadastre o produto na Base (mesmo nome) e elas vão para a aba Vendas sozinhas na próxima sincronização (ou menu PDV).';
 function abaACadastrar_(ss) {
   let sh = ss.getSheetByName(ABA_A_CADASTRAR);
   if (!sh) {
     sh = ss.insertSheet(ABA_A_CADASTRAR);
-    sh.getRange(1, 1, 1, 9).setValues([['Data', 'Feira / Local', 'Cidade', 'Produto', 'Quantidade', 'Preço unitário', 'Total', 'Observação', 'Situação']])
-      .setFontWeight('bold').setBackground('#fde68a');
     sh.setFrozenRows(1);
     sh.getRange('A:A').setNumberFormat('dd/mm/yyyy');
     sh.getRange('F:G').setNumberFormat('"R$" #,##0.00');
-    sh.getRange('K1').setValue('Vendas de produtos criados no app que ainda não existem na Base de produtos. Cadastre o produto na Base (mesmo nome) e elas vão para a aba Vendas sozinhas na próxima sincronização (ou menu PDV).');
+  }
+  const cab = sh.getRange(1, 1, 1, 13).getValues()[0];
+  if (cab[9] !== 'Vendedor') {
+    if (String(cab[10]).indexOf('Vendas de produtos') === 0) sh.getRange(1, 11).setValue(''); // aviso da versão 2 estava em K1
+    sh.getRange(1, 1, 1, 11).setValues([['Data', 'Feira / Local', 'Cidade', 'Produto', 'Quantidade', 'Preço unitário', 'Total',
+      'Observação', 'Situação', 'Vendedor', 'ID da venda']]).setFontWeight('bold').setBackground('#fde68a');
+    sh.getRange(1, 13).setValue(AVISO_A_CADASTRAR);
   }
   return sh;
 }
 
 /* Move para Vendas as linhas cujo produto já foi cadastrado na Base. Retorna quantas moveu. */
 function moverCadastradas_(ss) {
-  const sh = ss.getSheetByName(ABA_A_CADASTRAR);
-  if (!sh || sh.getLastRow() < 2) return 0;
+  if (!ss.getSheetByName(ABA_A_CADASTRAR)) return 0;
+  const sh = abaACadastrar_(ss);
+  if (sh.getLastRow() < 2) return 0;
   const base = base_(ss);
-  const dados = sh.getRange(2, 1, sh.getLastRow() - 1, 9).getValues();
+  const dados = sh.getRange(2, 1, sh.getLastRow() - 1, 11).getValues();
   const mover = [], ficar = [];
   dados.forEach(r => {
     if (!String(r[3]).trim()) return;
     const nome = nomeNaBase_(base, r[3]);
-    if (nome) mover.push([r[0], r[1], r[2], nome, r[4], r[5], r[7]]);
+    if (nome) mover.push([r[0], r[1], r[2], nome, r[4], r[5], r[7], r[9], r[10]]);
     else ficar.push(r);
   });
   if (!mover.length) return 0;
   adicionarEmVendas_(ss, mover);
-  sh.getRange(2, 1, dados.length, 9).clearContent();
-  if (ficar.length) sh.getRange(2, 1, ficar.length, 9).setValues(ficar);
+  sh.getRange(2, 1, dados.length, 11).clearContent();
+  if (ficar.length) sh.getRange(2, 1, ficar.length, 11).setValues(ficar);
   return mover.length;
+}
+
+/* Vendas de todos os vendedores num período (abas Vendas e Vendas a cadastrar). */
+function listarVendas_(ss, de, ate) {
+  const tz = ss.getSpreadsheetTimeZone();
+  de = String(de || '0000-00-00'); ate = String(ate || '9999-99-99');
+  const out = [];
+  const ler = (sh, ncol, mapa, aCadastrar) => {
+    if (!sh) return;
+    const ult = aCadastrar ? sh.getLastRow() : ultimaLinhaVendas_(sh);
+    if (ult < 2) return;
+    sh.getRange(2, 1, ult - 1, ncol).getValues().forEach((r, i) => {
+      if (!(r[0] instanceof Date) || !String(r[3]).trim()) return;
+      const d = Utilities.formatDate(r[0], tz, 'yyyy-MM-dd');
+      if (d < de || d > ate) return;
+      const qtd = Number(r[4]) || 0, preco = Number(r[5]) || 0;
+      out.push({ data: d, local: String(r[1]), cidade: String(r[2]), produto: String(r[3]).trim(), qtd, preco,
+        total: Math.round(qtd * preco * 100) / 100, obs: String(r[7] || ''), vendedor: String(r[mapa.vendedor] || ''),
+        venda: String(r[mapa.venda] || ''), linha: (aCadastrar ? 'c' : 'v') + (i + 2) });
+    });
+  };
+  const shV = ss.getSheetByName(ABA_VENDAS);
+  colunasVendas_(shV);
+  ler(shV, 10, { vendedor: 8, venda: 9 }, false);
+  ler(ss.getSheetByName(ABA_A_CADASTRAR), 11, { vendedor: 9, venda: 10 }, true);
+  return { ok: true, linhas: out };
 }
 
 /* ---------- Sincronização ---------- */
@@ -223,6 +273,10 @@ function sincTabela_(ss, def, recebidos, extras, ctx) {
     sh.setFrozenRows(1);
     def.moeda.forEach(c => sh.getRange(2, c, sh.getMaxRows() - 1, 1).setNumberFormat('"R$" #,##0.00'));
     sh.getRange(2, def.colAtual + 1, sh.getMaxRows() - 1, 1).setNumberFormat('dd/mm/yyyy hh:mm:ss');
+  }
+  const cabAtual = sh.getRange(1, 1, 1, def.cab.length).getValues()[0];
+  if (cabAtual.join('|') !== def.cab.join('|')) { // aba criada por uma versão anterior: atualiza o cabeçalho
+    sh.getRange(1, 1, 1, def.cab.length).setValues([def.cab]).setFontWeight('bold').setBackground('#ede9fe');
   }
   const ncol = def.cab.length;
   const ult = sh.getLastRow();

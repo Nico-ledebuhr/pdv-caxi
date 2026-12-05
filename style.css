@@ -286,3 +286,68 @@ dialog.sheet::backdrop { background: rgba(10, 5, 20, .5); }
 .enc-acoes select { min-height: 34px; padding: 4px 8px; font-size: 14px; }
 .enc.atrasada { border-color: var(--danger); }
 #lista-encomendas, #lista-combos { margin-top: 12px; }
+
+/* ---- v5 ---- */
+.periodo-btn {
+  width: 100%; display: flex; align-items: center; gap: 10px; text-align: left;
+  padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--surface); font-weight: 700; font-size: 16px; margin-bottom: 10px; cursor: pointer;
+}
+.periodo-btn #periodo-label { flex: 1; }
+.periodo-btn .seta { color: var(--muted); }
+#escopo-vendas { margin-bottom: 6px; }
+#remoto-status:empty { display: none; }
+
+.presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.presets button {
+  border: 1px solid var(--line); background: var(--surface); color: var(--text);
+  padding: 7px 12px; border-radius: 999px; font-size: 14px; font-weight: 600;
+}
+.presets button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.cal-head { display: flex; justify-content: space-between; align-items: center; }
+.cal-head b { text-transform: capitalize; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.cal .dow { font-size: 12px; color: var(--muted); font-weight: 700; padding: 4px 0; }
+.cal button {
+  border: 0; background: none; color: var(--text); height: 40px; border-radius: 10px; font-size: 15px; font-variant-numeric: tabular-nums;
+}
+.cal button.fora { visibility: hidden; }
+.cal button.hoje { font-weight: 800; text-decoration: underline; }
+.cal button.no-meio { background: color-mix(in srgb, var(--accent) 20%, transparent); border-radius: 0; }
+.cal button.ponta { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.cal button.futuro { color: var(--muted); opacity: .5; }
+
+.radio {
+  display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line);
+  border-radius: 10px; color: var(--text); font-weight: 400; font-size: 15px; cursor: pointer;
+}
+.radio input { width: 20px; height: 20px; margin-top: 1px; accent-color: var(--accent); flex: none; }
+.radio small { color: var(--muted); font-size: 13px; }
+.radio:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+#modo2-box.desativado { opacity: .5; }
+
+/* confirmações */
+.btn { transition: background-color .2s, border-color .2s, color .2s; }
+.btn.ok { background: var(--ok) !important; border-color: var(--ok) !important; color: #fff !important; }
+.btn.erro { background: var(--danger) !important; border-color: var(--danger) !important; color: #fff !important; }
+.btn.carregando { opacity: .75; }
+.toast.ok { background: var(--ok); color: #fff; font-weight: 600; }
+.toast.ok::before { content: '✓ '; font-weight: 800; }
+
+.sucesso {
+  position: fixed; inset: 0; z-index: 60; display: grid; place-items: center;
+  background: rgba(10, 5, 20, .35); opacity: 0; pointer-events: none; transition: opacity .2s;
+}
+.sucesso.show { opacity: 1; }
+.sucesso-box {
+  background: var(--surface); border-radius: 20px; padding: 24px 28px; text-align: center; min-width: 220px;
+  box-shadow: 0 10px 40px rgba(0,0,0,.3); transform: scale(.9); transition: transform .2s; font-size: 17px; font-weight: 700;
+}
+.sucesso.show .sucesso-box { transform: scale(1); }
+.sucesso .check {
+  width: 72px; height: 72px; border-radius: 50%; margin: 0 auto 12px; background: var(--ok); color: #fff;
+  font-size: 42px; line-height: 72px; font-weight: 800;
+}
+
+.grupo-titulo { display: flex; justify-content: space-between; align-items: baseline; }
+.venda .vendedor { font-weight: 700; color: var(--accent); }

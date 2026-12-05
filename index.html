@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <header class="top">
@@ -36,14 +36,15 @@
 
     <!-- VENDAS -->
     <section id="tab-vendas" class="tab">
-      <div class="row gap">
-        <label class="field grow">Dia
-          <input type="date" id="filtro-data">
-        </label>
-        <button class="btn ghost" data-action="dia-todos" id="btn-todos">Todas</button>
+      <button class="periodo-btn" data-action="abrir-periodo" id="btn-periodo">
+        <span class="ic-cal">📅</span><span id="periodo-label">Hoje</span><span class="seta">▾</span>
+      </button>
+      <div class="seg seg-2" id="escopo-vendas">
+        <button type="button" data-action="escopo" data-e="minhas">Minhas vendas</button>
+        <button type="button" data-action="escopo" data-e="todos">Todos os vendedores</button>
       </div>
+      <div id="remoto-status" class="hint"></div>
       <div id="resumo"></div>
-      <h3 class="sec">Vendas deste celular</h3>
       <div id="lista-vendas"></div>
     </section>
 
@@ -199,6 +200,9 @@
   <dialog id="dlg-local" class="sheet">
     <form method="dialog" class="sheet-body" id="form-local">
       <h2>Onde você está vendendo?</h2>
+      <label class="field">Vendedor(a)
+        <input type="text" id="in-vendedor" required placeholder="seu nome" autocomplete="name">
+      </label>
       <label class="field">Feira / Local
         <input type="text" id="in-local" list="dl-locais" required>
       </label>
@@ -226,11 +230,16 @@
         <label class="field grow">Preço de venda
           <input type="text" inputmode="decimal" id="p-preco" placeholder="0,00">
         </label>
-        <label class="field grow">A partir da 2ª un.
-          <input type="text" inputmode="decimal" id="p-preco2" placeholder="igual">
+        <label class="field grow">Preço com desconto
+          <input type="text" inputmode="decimal" id="p-preco2" placeholder="sem desconto">
         </label>
       </div>
-      <p class="hint" style="margin:-4px 0 0">"A partir da 2ª un." é o preço de cada unidade extra na mesma venda (ex: 1º imã R$ 5, os demais R$ 4). Deixe vazio para não ter desconto.</p>
+      <div class="field" id="modo2-box">Desconto de quantidade (levando 2 ou mais)
+        <label class="radio"><input type="radio" name="modo2" value="segunda" checked>
+          <span><b>Só a partir da 2ª unidade</b><br><small id="modo2-ex-segunda">a 1ª mantém o preço normal</small></span></label>
+        <label class="radio"><input type="radio" name="modo2" value="todas">
+          <span><b>Em todas as unidades</b><br><small id="modo2-ex-todas">todas saem pelo preço com desconto</small></span></label>
+      </div>
       <label class="field">Custo (vem da planilha)
         <input type="text" inputmode="decimal" id="p-custo" placeholder="0,00">
       </label>
@@ -316,8 +325,38 @@
     </form>
   </dialog>
 
+  <!-- PERÍODO -->
+  <dialog id="dlg-datas" class="sheet">
+    <form method="dialog" class="sheet-body">
+      <h2>Período</h2>
+      <div class="presets" id="presets">
+        <button type="button" data-action="preset" data-p="hoje">Hoje</button>
+        <button type="button" data-action="preset" data-p="ontem">Ontem</button>
+        <button type="button" data-action="preset" data-p="7d">7 dias</button>
+        <button type="button" data-action="preset" data-p="30d">30 dias</button>
+        <button type="button" data-action="preset" data-p="mes">Este mês</button>
+        <button type="button" data-action="preset" data-p="mespassado">Mês passado</button>
+      </div>
+      <div class="cal-head">
+        <button type="button" class="btn small ghost" data-action="cal-mes" data-d="-1" aria-label="Mês anterior">‹</button>
+        <b id="cal-titulo"></b>
+        <button type="button" class="btn small ghost" data-action="cal-mes" data-d="1" aria-label="Próximo mês">›</button>
+      </div>
+      <div class="cal" id="cal"></div>
+      <div class="hint" id="cal-dica" style="text-align:center;margin:0"></div>
+      <div class="row gap">
+        <button type="button" class="btn ghost grow" data-action="fechar-dialog">Cancelar</button>
+        <button type="button" class="btn primary grow" data-action="aplicar-periodo">Aplicar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="sucesso" id="sucesso" aria-live="polite">
+    <div class="sucesso-box"><div class="check">✓</div><div id="sucesso-txt"></div></div>
+  </div>
+
   <div class="toast" id="toast" role="status"></div>
 
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>
