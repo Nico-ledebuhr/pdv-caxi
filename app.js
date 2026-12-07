@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSAO = 5;
+const VERSAO = '1.0.6';
 
 /* ================= Atualização e erros ================= */
 async function forcarAtualizacao() {
@@ -596,7 +596,7 @@ function renderPlanilha() {
   if (document.activeElement !== $('#cfg-url')) $('#cfg-url').value = cfg.url || '';
   if (document.activeElement !== $('#cfg-token')) $('#cfg-token').value = cfg.token || '';
   const instalado = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  $('#sobre').innerHTML = `Versão do app: <b>${VERSAO}</b> · ${instalado ? 'aberto como app instalado' : 'aberto pelo navegador'}<br><span id="persist-info"></span>`;
+  $('#sobre').innerHTML = `Versão do app: <b>v${VERSAO}</b> · ${instalado ? 'aberto como app instalado' : 'aberto pelo navegador'}<br><span id="persist-info"></span>`;
   if (navigator.storage && navigator.storage.persisted) {
     navigator.storage.persisted().then((p) => {
       const el = $('#persist-info');
