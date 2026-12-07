@@ -1,4 +1,4 @@
-const VERSAO = '1.0.6';
+const VERSAO = '1.0.7';
 const CACHE = 'pdv-caxi-v' + VERSAO;
 const ARQUIVOS = ['./', 'index.html', 'style.css?v=' + VERSAO, 'app.js?v=' + VERSAO, 'apps-script.gs', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 

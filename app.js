@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSAO = '1.0.6';
+const VERSAO = '1.0.7';
 
 /* ================= Atualização e erros ================= */
 async function forcarAtualizacao() {
@@ -556,7 +556,7 @@ function renderProdutos() {
   $('#lista-produtos').innerHTML = lista.map((p) => `
     <div class="card prod-row${p.ativo ? '' : ' inativo'}" data-action="editar-produto" data-id="${p.id}">
       <div>
-        <div><b>${esc(p.nome)}</b> ${p.naBase === false ? '<span class="tag warn">fora da planilha</span>' : ''}</div>
+        <div><b>${esc(p.nome)}</b> ${p.naBase === false ? '<span class="tag warn">entra na planilha ao sincronizar</span>' : ''}</div>
         <div class="sub">custo ${brl(p.custo)}${p.preco > 0 ? ' · margem ' + brl(p.preco - (p.custo || 0)) : ''}${p.preco2 > 0 ? ' · ' + textoDescQtd(p.preco2, p.modo2) : ''}${p.ativo ? '' : ' · oculto'}</div>
       </div>
       <div class="num">${p.preco > 0 ? `<b>${brl(p.preco)}</b>` : '<span class="tag pend">sem preço</span>'}</div>
@@ -765,7 +765,7 @@ function abrirProduto(id) {
   $('#btn-del-prod').hidden = !prodEditando;
   const av = $('#prod-aviso');
   av.hidden = !(!prodEditando || prodEditando.naBase === false);
-  av.textContent = 'Produto que não estiver na aba "Base de produtos" com o mesmo nome tem as vendas guardadas na aba "Vendas a cadastrar" até ser incluído lá.';
+  av.textContent = 'Produto novo entra sozinho na aba "Base de produtos" (e no Estoque) na próxima sincronização, marcado como receita pendente. Preencha a receita na aba Receitas da planilha.';
   $('#dlg-produto').showModal();
 }
 $('#form-produto').addEventListener('submit', (e) => {
@@ -1051,6 +1051,7 @@ async function sincronizar(silencioso = false) {
       salvar.vendas();
       msgs.push(`${pend.length} venda(s) enviadas`);
       if (j.aCadastrar) msgs.push(`${j.aCadastrar} linha(s) foram para "Vendas a cadastrar"`);
+      if (j.cadastrados && j.cadastrados.length) msgs.push(`Incluídos na Base de produtos: ${j.cadastrados.join(', ')} (receita pendente)`);
     }
     const enviados = {
       produtos: produtos.filter((r) => r._sujo).map(semPrivado),
@@ -1059,6 +1060,7 @@ async function sincronizar(silencioso = false) {
     };
     const j = await chamarScript({ acao: 'sync', mudancas: enviados });
     aplicarServidor(j, enviados);
+    if (j.cadastrados && j.cadastrados.length) msgs.push(`Incluídos na Base de produtos: ${j.cadastrados.join(', ')} (receita pendente)`);
     syncEstado = { ultima: Date.now(), erro: '', aCadastrar: j.aCadastrar || 0 };
     salvar.sync();
     ok = true;

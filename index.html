@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=1.0.6">
+  <link rel="stylesheet" href="style.css?v=1.0.7">
 </head>
 <body>
   <header class="top">
@@ -65,7 +65,7 @@
       <div class="row gap wrap">
         <button class="btn" data-action="novo-produto">+ Novo produto</button>
       </div>
-      <p class="hint">Toque num produto para mudar nome, preço, preço a partir da 2ª unidade ou custo. Produtos marcados <span class="tag warn">fora da planilha</span> não estão na Base de produtos: as vendas deles ficam na aba "Vendas a cadastrar" até você cadastrá-los lá.</p>
+      <p class="hint">Toque num produto para mudar nome, preço, preço a partir da 2ª unidade ou custo. Produtos marcados <span class="tag warn">entra na planilha ao sincronizar</span> ainda não estão na Base de produtos: ao sincronizar eles são incluídos lá sozinhos, e a receita fica pendente na aba Receitas.</p>
       <div id="lista-produtos"></div>
     </section>
 
@@ -357,6 +357,6 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script src="app.js?v=1.0.6"></script>
+  <script src="app.js?v=1.0.7"></script>
 </body>
 </html>
