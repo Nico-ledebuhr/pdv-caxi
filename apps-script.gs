@@ -72,8 +72,8 @@ function doPost(e) {
       }
       case 'listarVendas': return json_(listarVendas_(ss, body.de, body.ate));
       case 'sync': {
-        const doCelular = ((body.mudancas || {}).produtos || []).filter(p => p && !p.excluido).map(p => p.nome);
-        const cadastrados = cadastrarNovosSeguro_(ss, doCelular);
+        const doCelular = ((body.mudancas || {}).produtos || []).filter(p => p && !p.excluido).map(p => ({ id: p.id, nome: p.nome }));
+        const cadastrados = cadastrarMateriaisSeguro_(ss).concat(cadastrarNovosSeguro_(ss, doCelular));
         moverCadastradas_(ss);
         const res = sincronizar_(ss, body.mudancas || {});
         res.cadastrados = cadastrados;
@@ -98,7 +98,10 @@ function onOpen() {
     .addItem('Configurar Receitas e cadastro automático (1ª vez)', 'menuConfigurar')
     .addItem('Cadastrar produtos novos na Base', 'menuCadastrar')
     .addItem('Aplicar a aba Receitas na Base', 'menuAplicarReceitas')
+    .addItem('Incluir materiais novos (escritos no fim da aba Materiais)', 'menuMateriais')
     .addItem('Mover vendas de produtos já cadastrados', 'menuMover')
+    .addSeparator()
+    .addItem('Atualizar cores e avisos (onde escrever)', 'menuSinalizar')
     .addToUi();
 }
 function menuMover() {
@@ -112,6 +115,16 @@ function menuCadastrar() {
   SpreadsheetApp.getUi().alert(novos.length
     ? 'Incluídos na Base de produtos e no Estoque: ' + novos.join(', ') + '.\n' + n + ' venda(s) foram para a aba Vendas.\nPreencha a receita deles na aba Receitas.'
     : 'Nenhum produto novo: todos os produtos do app já estão na Base.');
+}
+function menuMateriais() {
+  const novos = cadastrarMateriais_(SpreadsheetApp.getActiveSpreadsheet());
+  SpreadsheetApp.getUi().alert(novos.length
+    ? 'Incluídos na Base de produtos, no Estoque e nas listas: ' + novos.join(', ') + '.\nJá dá para usar na aba Receitas e na Entradas MP.'
+    : 'Nenhum material novo. Escreva o material na primeira linha vazia logo abaixo da lista da aba Materiais e rode de novo.');
+}
+function menuSinalizar() {
+  sinalizar_(SpreadsheetApp.getActiveSpreadsheet());
+  SpreadsheetApp.getUi().alert('Pronto. Títulos verdes ✏️ = pode escrever. Cinza 🔒 = automático. Laranja 🤖 = preenchido pelo app (só corrija se precisar). A legenda está no topo da aba Como usar.');
 }
 function menuAplicarReceitas() {
   const r = aplicarReceitas_(SpreadsheetApp.getActiveSpreadsheet());
@@ -128,8 +141,14 @@ function menuConfigurar() {
   const sh = ss.getSheetByName(ABA_BASE);
   prepararBase_(ss, sh, blocoBase_(sh));
   msgs.push('Base de produtos: produtos sem receita ficam amarelos e a grade de materiais avisa para editar pela aba Receitas.');
+  prepararMateriais_(ss);
+  const mats = cadastrarMateriais_(ss);
+  if (mats.length) msgs.push('Materiais incluídos: ' + mats.join(', ') + '.');
+  if (corrigirTotalVendas_(ss)) msgs.push('Aba Vendas: a coluna Total voltou a ser calculada.');
   const novos = cadastrarNovos_(ss);
   const n = moverCadastradas_(ss);
+  sinalizar_(ss);
+  msgs.push('Cores nos títulos: verde ✏️ = pode escrever, cinza 🔒 = automático, laranja 🤖 = preenchido pelo app. Legenda no topo da aba Como usar.');
   msgs.push(novos.length ? 'Produtos incluídos na Base: ' + novos.join(', ') + ' (' + n + ' venda(s) foram para a aba Vendas).' : 'Nenhum produto novo para incluir.');
   ui.alert(msgs.join('\n\n'));
 }
@@ -137,6 +156,7 @@ function menuConfigurar() {
 /* Quando alguém edita as abas do app direto na planilha, marca a hora (para o app saber que mudou). */
 function onEdit(e) {
   const sh = e.range.getSheet();
+  if (sh.getName() === ABA_MATERIAIS) { renomeouMaterial_(e); return; }
   if (sh.getName() === ABA_RECEITAS) {
     const c0 = e.range.getColumn();
     if (e.range.getLastRow() >= 2 && c0 <= 4) aplicarReceitas_(e.source);
@@ -384,7 +404,8 @@ function criarReceitas_(ss) {
 function prepararBase_(ss, sh, b) {
   const formula = '=AND($A' + b.ini + '<>"",COUNTIF($' + colLetra_(COL_MAT) + b.ini + ':$' + colLetra_(COL_MAT + b.mats.length - 1) + b.ini + ',">0")=0)';
   const regras = sh.getConditionalFormatRules();
-  const tem = regras.some(r => { const c = r.getBooleanCondition(); return c && String(c.getCriteriaValues()[0]).replace(/\s/g, '') === formula.replace(/\s/g, ''); });
+  const inicio = '=AND($A' + b.ini + '<>"",COUNTIF(';
+  const tem = regras.some(r => { const c = r.getBooleanCondition(); return c && String(c.getCriteriaValues()[0]).replace(/\s/g, '').indexOf(inicio) === 0; });
   if (!tem) {
     regras.push(SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied(formula).setBackground('#fde68a')
       .setRanges([sh.getRange(b.ini, 1, b.fim - b.ini + 1, 1)]).build());
@@ -424,6 +445,228 @@ function aplicarReceitas_(ss) {
   }
   shB.getRange(b.ini, COL_MAT, nl, nm).setValues(grade.map(r => r.map(c => (c ? c.txt : ''))));
   return { linhas, problemas };
+}
+
+/* ---------- Materiais ----------
+ * Mesma ideia dos produtos: a aba Materiais (linhas), a grade da Base (colunas) e o Estoque (linhas)
+ * precisam ter os materiais na MESMA ordem e dentro das faixas das fórmulas. O material novo é escrito
+ * logo abaixo da lista; o script o coloca dentro da faixa nas três abas, na mesma posição. */
+const ABA_MATERIAIS = 'Materiais';
+const ABA_ENTRADAS = 'Entradas MP';
+
+function blocoMateriais_(ss) {
+  const shB = ss.getSheetByName(ABA_BASE);
+  const b = blocoBase_(shB);
+  const m = shB.getRange(b.ini, 2).getFormula().match(/Materiais!\$?D\$?(\d+):\$?D\$?(\d+)/);
+  if (!m) throw new Error('Não achei a faixa da aba Materiais na fórmula de custo da Base.');
+  const ini = Number(m[1]), fim = Number(m[2]);
+  if (fim - ini + 1 !== b.mats.length) {
+    throw new Error('A grade da Base tem ' + b.mats.length + ' materiais e a faixa da aba Materiais tem ' + (fim - ini + 1) + '.');
+  }
+  return { b, ini, fim };
+}
+
+function cadastrarMateriaisSeguro_(ss) {
+  try { return cadastrarMateriais_(ss); } catch (err) { console.error('cadastrarMateriais_: ' + err.message); return []; }
+}
+
+/* Títulos dos materiais na grade da Base viram =Materiais!A3, A4… (renomear lá renomeia aqui). */
+function prepararMateriais_(ss) {
+  const bm = blocoMateriais_(ss);
+  const shB = ss.getSheetByName(ABA_BASE);
+  const nomes = ss.getSheetByName(ABA_MATERIAIS).getRange(bm.ini, 1, bm.fim - bm.ini + 1, 1).getValues()
+    .map(r => String(r[0]).trim().toLowerCase());
+  const igual = bm.b.mats.every((m, j) => m.toLowerCase() === nomes[j]);
+  if (!igual) return false; // ordem diferente: não mexe (avisaria errado)
+  shB.getRange(2, COL_MAT, 1, nomes.length).setFormulas([nomes.map((_, j) => '=' + ABA_MATERIAIS + '!A' + (bm.ini + j))]);
+  return true;
+}
+
+/* Inclui os materiais escritos logo abaixo da lista da aba Materiais. Retorna os nomes. */
+function cadastrarMateriais_(ss) {
+  const shM = ss.getSheetByName(ABA_MATERIAIS);
+  if (!shM) return [];
+  const bm = blocoMateriais_(ss);
+  const ult = Math.min(shM.getLastRow(), bm.fim + 20);
+  if (ult <= bm.fim) return [];
+  const ncM = shM.getLastColumn();
+  const existentes = shM.getRange(bm.ini, 1, bm.fim - bm.ini + 1, 1).getValues().map(r => String(r[0]).trim().toLowerCase());
+  const abaixo = shM.getRange(bm.fim + 1, 1, ult - bm.fim, ncM).getValues();
+  const novos = [], linhas = [];
+  abaixo.forEach((r, i) => {
+    const nome = String(r[0]).trim();
+    if (!nome || existentes.indexOf(nome.toLowerCase()) >= 0 || novos.some(n => n[0].toLowerCase() === nome.toLowerCase())) return;
+    r[0] = nome; novos.push(r); linhas.push(bm.fim + 1 + i);
+  });
+  if (!novos.length) return [];
+  const k = novos.length, b = bm.b, nm = b.mats.length;
+
+  // linha do Estoque que mostra o último material (antes de inserir)
+  const shE = ss.getSheetByName(ABA_ESTOQUE);
+  let linhaE = 0;
+  if (shE && shE.getLastRow() > 0) {
+    const alvo = new RegExp('^=' + ABA_MATERIAIS + '!\\$?A\\$?' + bm.fim + '$');
+    shE.getRange(1, 1, shE.getLastRow(), 1).getFormulas().forEach((r, i) => { if (alvo.test(String(r[0]).trim())) linhaE = i + 1; });
+  }
+
+  // 1) Materiais: tira as linhas escritas embaixo e põe dentro da faixa (antes do último material)
+  linhas.slice().reverse().forEach(l => shM.deleteRow(l));
+  shM.insertRowsBefore(bm.fim, k);
+  const modelo = shM.getRange(bm.fim - 1, 1, 1, ncM);
+  modelo.copyTo(shM.getRange(bm.fim, 1, k, ncM));
+  const fModelo = modelo.getFormulas()[0];
+  novos.forEach((r, i) => {
+    for (let c = 0; c < ncM; c++) if (!fModelo[c]) shM.getRange(bm.fim + i, c + 1).setValue(r[c]);
+  });
+
+  // 2) Base: coluna nova na grade, na mesma posição (antes da coluna do último material)
+  const shB = ss.getSheetByName(ABA_BASE);
+  const colFim = COL_MAT + nm - 1;
+  shB.insertColumnsBefore(colFim, k);
+  const maxR = shB.getMaxRows();
+  shB.getRange(1, colFim - 1, maxR, 1).copyTo(shB.getRange(1, colFim, maxR, k), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+  shB.getRange(2, colFim, 1, k).setFormulas([novos.map((_, i) => '=' + ABA_MATERIAIS + '!A' + (bm.fim + i))]);
+
+  // 3) Estoque: linha nova na lista de matéria prima
+  if (linhaE > 1) {
+    shE.insertRowsBefore(linhaE, k);
+    const ncE = shE.getMaxColumns();
+    shE.getRange(linhaE - 1, 1, 1, ncE).copyTo(shE.getRange(linhaE, 1, k, ncE));
+    const f = shE.getRange(linhaE, 1, k, ncE).getFormulas();
+    f.forEach((r, i) => r.forEach((x, j) => { if (!x) shE.getRange(linhaE + i, j + 1).clearContent(); })); // ex.: Mínimo
+  }
+
+  // 4) listas de seleção de material
+  const faixa = shM.getRange(bm.ini, 1, bm.fim + k - bm.ini + 1, 1);
+  ajustarValidacoesDe_(ss, [[ABA_ENTRADAS, 2], [ABA_RECEITAS, 2]], ABA_MATERIAIS, faixa);
+  SpreadsheetApp.flush();
+  return novos.map(r => r[0]);
+}
+
+/* Nome de material mudado na aba Materiais: atualiza Receitas e Entradas MP (e o título da grade, se for texto). */
+function renomeouMaterial_(e) {
+  try {
+    if (e.range.getNumRows() !== 1 || e.range.getNumColumns() !== 1 || e.range.getColumn() !== 1) return;
+    const antigo = String(e.oldValue || '').trim(), novo = String(e.value || '').trim();
+    if (!antigo || !novo || antigo === novo) return;
+    const ss = e.source, bm = blocoMateriais_(ss), row = e.range.getRow();
+    if (row < bm.ini || row > bm.fim) return;
+    [[ABA_RECEITAS, 2], [ABA_ENTRADAS, 2]].forEach(([aba, col]) => {
+      const s = ss.getSheetByName(aba);
+      if (s && s.getLastRow() > 0) s.getRange(1, col, s.getLastRow(), 1).createTextFinder(antigo).matchEntireCell(true).replaceAllWith(novo);
+    });
+    const cab = ss.getSheetByName(ABA_BASE).getRange(2, COL_MAT + row - bm.ini);
+    if (!cab.getFormula()) cab.setValue(novo);
+  } catch (err) { console.error('renomeouMaterial_: ' + err.message); }
+}
+
+function ajustarValidacoesDe_(ss, alvos, abaOrigem, faixa) {
+  alvos.forEach(([nome, col]) => {
+    const s = ss.getSheetByName(nome);
+    if (!s || s.getMaxRows() < 2) return;
+    const regra = s.getRange(2, col).getDataValidation();
+    if (!regra || regra.getCriteriaType() !== SpreadsheetApp.DataValidationCriteria.VALUE_IN_RANGE) return;
+    const args = regra.getCriteriaValues();
+    if (!args[0] || args[0].getSheet().getName() !== abaOrigem) return;
+    s.getRange(2, col, s.getMaxRows() - 1, 1).setDataValidation(regra.copy().requireValueInRange(faixa, args[1] !== false).build());
+  });
+}
+
+/* A coluna Total da aba Vendas estava sem fórmula: volta a ser calculada (Quantidade × Preço). */
+function corrigirTotalVendas_(ss) {
+  const sh = ss.getSheetByName(ABA_VENDAS);
+  if (!sh || sh.getRange('G1').getFormula()) return false;
+  const ult = Math.max(sh.getLastRow(), 2);
+  const g = sh.getRange(2, 7, ult - 1, 1);
+  if (g.getFormulas().some(r => r[0]) || g.getValues().some(r => r[0] !== '')) return false; // tem algo escrito: não mexe
+  sh.getRange('G1').setFormula('={"Total";ARRAYFORMULA(IF(E2:E="","",E2:E*F2:F))}');
+  sh.getRange(2, 7, sh.getMaxRows() - 1, 1).setNumberFormat('"R$" #,##0.00');
+  return true;
+}
+
+/* ---------- Sinalização: onde escrever ----------
+ * Títulos: verde ✏️ = escreva; cinza 🔒 = automático; laranja 🤖 = preenchido pelo app.
+ * Colunas cinza/laranja ganham proteção "só aviso": quem tentar editar recebe uma confirmação. */
+const SINAL = {
+  e: { cor: '#2e7d32', nota: '✏️ Pode escrever aqui.' },
+  l: { cor: '#80868b', nota: '🔒 Automático (fórmula ou script). Não escreva aqui: o valor é calculado sozinho.' },
+  a: { cor: '#e37400', nota: '🤖 Preenchido pelo app. Só mexa para corrigir algum erro.' },
+};
+
+function sinalizar_(ss) {
+  ss.getSheets().forEach(sh => sh.getProtections(SpreadsheetApp.ProtectionType.RANGE)
+    .forEach(p => { if (/^PDV/.test(p.getDescription())) p.remove(); }));
+
+  const blocos = [];
+  const add = (aba, cab, ate, cols, notas) => blocos.push({ aba, cab, ate, cols, notas: notas || {} });
+  const shB = ss.getSheetByName(ABA_BASE);
+  if (shB) {
+    const b = blocoBase_(shB);
+    const notas = { 0: '🤖 Os produtos entram aqui sozinhos quando são criados no app. Para renomear, renomeie no app.' };
+    for (let j = 2; j < 2 + b.mats.length; j++) notas[j] = '🔒 Grade preenchida pela aba Receitas: escreva a receita lá. O nome do material vem da aba Materiais.';
+    add(ABA_BASE, 2, b.fim, 'al' + 'l'.repeat(b.mats.length), notas);
+  }
+  add(ABA_MATERIAIS, 2, 0, 'eeele-e', {
+    0: '✏️ Material novo: escreva na primeira linha vazia logo abaixo da lista e use PDV → Incluir materiais novos (ou só sincronize o app). Para renomear um material, mude o nome aqui.',
+    2: '✏️ Quanto custou o pacote inteiro.', 6: '✏️ Quantas unidades vêm no pacote.' });
+  const shE = ss.getSheetByName(ABA_ESTOQUE);
+  if (shE) {
+    const colA = shE.getRange(1, 1, shE.getLastRow(), 1).getValues().map(r => String(r[0]).trim());
+    const hMat = colA.indexOf('Material') + 1, hProd = colA.indexOf('Produto') + 1;
+    if (hMat) add(ABA_ESTOQUE, hMat, hProd ? hProd - 3 : 0, 'lllllllell', { 7: '✏️ Abaixo disso o status fica amarelo (🟡 Baixo).' });
+    if (hProd) add(ABA_ESTOQUE, hProd, 0, 'lllllllle', { 8: '✏️ Estoque inicial ou perdas (use número negativo para perdas).' });
+  }
+  add(ABA_ENTRADAS, 1, 0, 'eeeelee');
+  add(ABA_PRODUCAO, 1, 0, 'eeee');
+  add(ABA_VENDAS, 1, 0, 'aaaaaalaaa', { 6: '🔒 Calculado: Quantidade × Preço unitário.' });
+  add(ABA_A_CADASTRAR, 1, 0, 'aaaaaaaaaaa');
+  add(ABA_RECEITAS, 1, 0, 'eeeelll-l', { 8: '🔒 Lista automática dos produtos que ainda não têm receita.' });
+  add(TABELAS.produtos.aba, 1, 0, 'leeeellee', { 5: '🔒 Calculado pelo script.' });
+  add(TABELAS.combos.aba, 1, 0, 'leeeele');
+  add(TABELAS.encomendas.aba, 1, 0, 'leeeeeeeleelle');
+
+  blocos.forEach(bl => {
+    const sh = ss.getSheetByName(bl.aba);
+    if (!sh) return;
+    const n = bl.cols.length, ate = bl.ate || sh.getMaxRows();
+    const cab = sh.getRange(bl.cab, 1, 1, n);
+    const fundos = cab.getBackgrounds()[0], letras = cab.getFontColors()[0], notas = cab.getNotes()[0];
+    for (let j = 0; j < n; j++) {
+      const s = SINAL[bl.cols[j]];
+      if (!s) continue;
+      fundos[j] = s.cor; letras[j] = '#ffffff'; notas[j] = bl.notas[j] || s.nota;
+    }
+    cab.setBackgrounds([fundos]).setFontColors([letras]).setNotes([notas]).setFontWeight('bold');
+    // proteção "só aviso" nas colunas cinza/laranja, juntando colunas vizinhas
+    for (let j = 0; j < n;) {
+      if (bl.cols[j] !== 'l' && bl.cols[j] !== 'a') { j++; continue; }
+      let k = j;
+      while (k + 1 < n && (bl.cols[k + 1] === 'l' || bl.cols[k + 1] === 'a')) k++;
+      sh.getRange(bl.cab, j + 1, ate - bl.cab + 1, k - j + 1).protect()
+        .setDescription('PDV🔒 ' + bl.aba + ' — automático').setWarningOnly(true);
+      j = k + 1;
+    }
+  });
+  legenda_(ss);
+}
+
+function legenda_(ss) {
+  const sh = ss.getSheetByName('Como usar');
+  if (!sh) return;
+  const TIT = '🎨 Cores dos títulos das colunas';
+  if (sh.getRange(1, 2, 12, 1).getValues().some(r => r[0] === TIT)) return;
+  sh.insertRowsBefore(1, 7);
+  sh.getRange(2, 2).setValue(TIT).setFontWeight('bold');
+  const linhas = [
+    ['✏️ Verde', 'Pode escrever. É aqui que vocês preenchem as informações.', SINAL.e.cor],
+    ['🔒 Cinza', 'Automático (fórmula ou script). Não escreva: se tentar, a planilha pergunta se tem certeza.', SINAL.l.cor],
+    ['🤖 Laranja', 'Preenchido pelo app. Só mexa para corrigir algum erro.', SINAL.a.cor],
+    ['💬 Dica', 'Passe o mouse em cima de um título: cada um tem uma notinha explicando o que vai ali.', null],
+  ];
+  linhas.forEach((l, i) => {
+    sh.getRange(3 + i, 2, 1, 2).setValues([[l[0], l[1]]]).setWrap(true);
+    if (l[2]) sh.getRange(3 + i, 2).setBackground(l[2]).setFontColor('#ffffff').setFontWeight('bold');
+  });
 }
 
 /* ---------- Vendas ---------- */
