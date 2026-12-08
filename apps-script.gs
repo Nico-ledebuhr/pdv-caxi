@@ -289,6 +289,14 @@ function cadastrarNovos_(ss, extras) {
   return novos.concat(trocas);
 }
 
+/* Fórmulas: o script escreve com vírgula; em planilhas pt-BR (e outras com vírgula decimal) o separador é ";". */
+function f_(ss, formula) {
+  const loc = String(ss.getSpreadsheetLocale() || 'en_US');
+  if (/^(en|ja|zh|ko|th|he|iw|hi|ms|fil|tl)(_|$)/.test(loc)) return formula;
+  let out = '', aspas = false;
+  for (const ch of formula) { if (ch === '"') aspas = !aspas; out += (!aspas && ch === ',') ? ';' : ch; }
+  return out;
+}
 function colLetra_(c) {
   let s = '';
   for (; c > 0; c = Math.floor((c - 1) / 26)) s = String.fromCharCode(65 + ((c - 1) % 26)) + s;
@@ -370,10 +378,10 @@ function criarReceitas_(ss) {
   const max = sh.getMaxRows();
   sh.getRange(2, 5, max - 1, 1).setNumberFormat('0.######');
   sh.getRange(2, 6, max - 1, 1).setNumberFormat('"R$" #,##0.00');
-  sh.getRange('E2').setFormula('=ARRAYFORMULA(IF(A2:A="","",IF(D2:D<>"",D2:D,IFERROR(1/C2:C,""))))');
-  sh.getRange('F2').setFormula('=ARRAYFORMULA(IF(E2:E="","",E2:E*IFERROR(VLOOKUP(B2:B,' + fx.matTab + ',4,0),0)))');
-  sh.getRange('G2').setFormula('=ARRAYFORMULA(IF(A2:A="","",IF(COUNTIF(' + fx.prod + ',A2:A)=0,"⚠ produto não está na Base",' +
-    'IF(COUNTIF(' + fx.mat + ',B2:B)=0,"⚠ material não está na aba Materiais",IF((C2:C="")*(D2:D=""),"⚠ falta quanto rende/usa","✓")))))');
+  sh.getRange('E2').setFormula(f_(ss, '=ARRAYFORMULA(IF(A2:A="","",IF(D2:D<>"",D2:D,IFERROR(1/C2:C,""))))'));
+  sh.getRange('F2').setFormula(f_(ss, '=ARRAYFORMULA(IF(E2:E="","",E2:E*IFERROR(VLOOKUP(B2:B,' + fx.matTab + ',4,0),0)))'));
+  sh.getRange('G2').setFormula(f_(ss, '=ARRAYFORMULA(IF(A2:A="","",IF(COUNTIF(' + fx.prod + ',A2:A)=0,"⚠ produto não está na Base",' +
+    'IF(COUNTIF(' + fx.mat + ',B2:B)=0,"⚠ material não está na aba Materiais",IF((C2:C="")*(D2:D=""),"⚠ falta quanto rende/usa","✓")))))'));
 
   // listas de seleção
   const ruleProd = SpreadsheetApp.newDataValidation().requireValueInRange(ss.getRange(fx.prod), true).setAllowInvalid(true).build();
@@ -387,7 +395,7 @@ function criarReceitas_(ss) {
   sh.setColumnWidth(10, 24);
   sh.setColumnWidth(11, 360);
   sh.getRange('I1').setValue('⏳ Produtos sem receita').setFontWeight('bold').setBackground('#fde68a');
-  sh.getRange('I2').setFormula('=IFERROR(FILTER(' + fx.prod + ',' + fx.prod + '<>"",COUNTIF($A$2:$A,' + fx.prod + ')=0),"Nenhum 🎉")');
+  sh.getRange('I2').setFormula(f_(ss, '=IFERROR(FILTER(' + fx.prod + ',' + fx.prod + '<>"",COUNTIF($A$2:$A,' + fx.prod + ')=0),"Nenhum 🎉")'));
   sh.getRange('K1').setValue('Como usar').setFontWeight('bold');
   sh.getRange('K2').setValue(
     'Uma linha para cada material de cada produto.\n\n' +
@@ -402,10 +410,10 @@ function criarReceitas_(ss) {
 
 /* Destaque de produto sem receita + aviso na grade da Base. */
 function prepararBase_(ss, sh, b) {
-  const formula = '=AND($A' + b.ini + '<>"",COUNTIF($' + colLetra_(COL_MAT) + b.ini + ':$' + colLetra_(COL_MAT + b.mats.length - 1) + b.ini + ',">0")=0)';
+  const formula = f_(ss, '=AND($A' + b.ini + '<>"",COUNTIF($' + colLetra_(COL_MAT) + b.ini + ':$' + colLetra_(COL_MAT + b.mats.length - 1) + b.ini + ',">0")=0)');
   const regras = sh.getConditionalFormatRules();
-  const inicio = '=AND($A' + b.ini + '<>"",COUNTIF(';
-  const tem = regras.some(r => { const c = r.getBooleanCondition(); return c && String(c.getCriteriaValues()[0]).replace(/\s/g, '').indexOf(inicio) === 0; });
+  const marca = '($A' + b.ini + '<>""'; // a planilha guarda a regra no idioma dela (ex.: =E($A3<>"";CONT.SE(…)))
+  const tem = regras.some(r => { const c = r.getBooleanCondition(); return c && String(c.getCriteriaValues()[0]).replace(/\s/g, '').indexOf(marca) > 0; });
   if (!tem) {
     regras.push(SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied(formula).setBackground('#fde68a')
       .setRanges([sh.getRange(b.ini, 1, b.fim - b.ini + 1, 1)]).build());
@@ -579,7 +587,7 @@ function corrigirTotalVendas_(ss) {
   const ult = Math.max(sh.getLastRow(), 2);
   const g = sh.getRange(2, 7, ult - 1, 1);
   if (g.getFormulas().some(r => r[0]) || g.getValues().some(r => r[0] !== '')) return false; // tem algo escrito: não mexe
-  sh.getRange('G1').setFormula('={"Total";ARRAYFORMULA(IF(E2:E="","",E2:E*F2:F))}');
+  sh.getRange('G1').setFormula(f_(ss, '={"Total";ARRAYFORMULA(IF(E2:E="","",E2:E*F2:F))}'));
   sh.getRange(2, 7, sh.getMaxRows() - 1, 1).setNumberFormat('"R$" #,##0.00');
   return true;
 }
